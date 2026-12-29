@@ -90,7 +90,29 @@
 
         .hero__icon:hover {
             transform: translateY(-16px) scale(1.03);
-            filter: drop-shadow(0 28px 28px rgba(0, 0, 0, 0.65));
+        }
+
+        /* Extra white glow behind the icon that spreads out while it is hovered */
+        .hero__icon-wrap::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            background: radial-gradient(closest-side, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.16) 55%, rgba(255, 255, 255, 0) 100%);
+            filter: blur(14px);
+            opacity: 0;
+            transform: scale(0.7);
+            pointer-events: none;
+            transition: opacity 0.5s ease-out, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .hero__icon-wrap:has(.hero__icon:hover)::before {
+            opacity: 1;
+            transform: translateY(-10px) scale(1.7);
+        }
+
+        .hero__icon {
+            position: relative;
         }
 
         .hero__icon {
@@ -236,6 +258,11 @@
             .lift-pill.is-landed {
                 transform: translate(calc(-50% + var(--x, 0px)), calc(-50% + var(--y, 0px)));
             }
+
+            .device,
+            .hero__icon-wrap::before {
+                transition: none;
+            }
         }
 
         /* Phones scroll section */
@@ -270,10 +297,31 @@
             will-change: transform;
         }
 
-        .phone img {
-            width: 100%;
-            border-radius: 24px;
+        /* Silver-edged device drawn around each screen recording */
+        .device {
+            padding: 1.1%;
+            border-radius: 18% / 8.4%;
+            background: linear-gradient(170deg, #c6c6c6, #8b8b8b);
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            transition: transform 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+        }
+
+        .device__screen {
+            padding: 1.2%;
+            border-radius: 17.2% / 7.9%;
+            background: #000000;
+        }
+
+        .device video {
+            display: block;
+            width: 100%;
+            height: auto;
+            aspect-ratio: 660 / 1436;
+            border-radius: 15.6% / 7.2%;
+        }
+
+        .device.is-landscape {
+            transform: translateX(var(--shift, 0px)) rotate(-90deg) scale(var(--fit, 0.9));
         }
 
         .phone--1 {
@@ -286,6 +334,11 @@
 
         .phone--3 {
             z-index: 10;
+        }
+
+        /* Whichever phone is playing sits on top, so it is never hidden on narrow screens */
+        .phone.is-playing {
+            z-index: 30;
         }
 
         /* Closing CTA */
@@ -319,7 +372,7 @@
         .closing__meta {
             margin-top: 24px;
             font-size: 13px;
-            color: #52525b;
+            color: #a1a1aa;
         }
 
         /* Scroll reveal - fails open, so content shows even if the JS never runs */
@@ -343,7 +396,7 @@
         }
 
         .footer__email {
-            color: #52525b;
+            color: #a1a1aa;
             font-size: 14px;
             text-decoration: none;
             transition: color 0.2s, transform 0.2s;
@@ -351,7 +404,7 @@
         }
 
         .footer__email:hover {
-            color: #a1a1aa;
+            color: #ffffff;
             transform: translateY(-1px);
         }
 
@@ -469,13 +522,25 @@
         <div class="phones-sticky">
             <div class="phones-container">
                 <div class="phone phone--1" id="phone-1">
-                    <img src="./images/app-screen-1.png" alt="Kilo App Screen 1">
+                    <div class="device">
+                        <div class="device__screen">
+                            <video src="./videos/progress-train.mp4" poster="./videos/progress-train.jpg" muted playsinline preload="auto" aria-label="Switching between the Progress and Train views for a Clean"></video>
+                        </div>
+                    </div>
                 </div>
                 <div class="phone phone--2" id="phone-2">
-                    <img src="./images/app-screen-2.png" alt="Kilo App Screen 2">
+                    <div class="device">
+                        <div class="device__screen">
+                            <video src="./videos/add-lift.mp4" poster="./videos/add-lift.jpg" muted playsinline preload="auto" aria-label="Adding a Front Squat and scrolling through the list of lifts"></video>
+                        </div>
+                    </div>
                 </div>
                 <div class="phone phone--3" id="phone-3">
-                    <img src="./images/app-screen-3.png" alt="Kilo App Screen 3">
+                    <div class="device">
+                        <div class="device__screen">
+                            <video src="./videos/focus-view.mp4" poster="./videos/focus-view.jpg" muted playsinline preload="auto" aria-label="Scrolling training percentages for a Back Squat and opening the landscape plate view" data-landscape-from="4.7" data-landscape-to="12.55"></video>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -586,6 +651,104 @@
             window.addEventListener('resize', onScroll);
 
             onScroll();
+        })();
+    </script>
+
+    <script>
+        // The three recordings play one after another, left to right, then start over.
+        (function () {
+            var section = document.getElementById('phones-section');
+            if (!section) return;
+
+            var videos = Array.prototype.slice.call(section.querySelectorAll('video'));
+            var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var current = 0;
+            var onScreen = false;
+            var frame = null;
+
+            // Turns the device on its side while the app in the recording is in landscape.
+            function orient(video) {
+                var from = parseFloat(video.dataset.landscapeFrom);
+                if (isNaN(from)) return;
+
+                var device = video.closest('.device');
+                var t = video.currentTime;
+                var landscape = t >= from && t < parseFloat(video.dataset.landscapeTo);
+                if (landscape === device.classList.contains('is-landscape')) return;
+
+                if (landscape) {
+                    // Shrink and nudge inwards so the wide device stays inside the window.
+                    var box = video.closest('.phone').getBoundingClientRect();
+                    var centre = box.left + box.width / 2;
+                    var viewport = document.documentElement.clientWidth;
+                    var fit = Math.min(0.9, (viewport - 32) / device.offsetHeight);
+                    var half = device.offsetHeight * fit / 2;
+                    var shift = Math.min(0, viewport - 16 - (centre + half)) + Math.max(0, 16 - (centre - half));
+                    device.style.setProperty('--fit', fit);
+                    device.style.setProperty('--shift', shift + 'px');
+                }
+                device.classList.toggle('is-landscape', landscape);
+            }
+
+            function watch() {
+                videos.forEach(orient);
+                frame = videos.some(function (v) { return !v.paused; })
+                    ? window.requestAnimationFrame(watch)
+                    : null;
+            }
+
+            videos.forEach(function (video, i) {
+                video.addEventListener('playing', function () {
+                    video.closest('.phone').classList.add('is-playing');
+                    if (!frame) watch();
+                });
+                video.addEventListener('seeked', function () { orient(video); });
+
+                // With reduced motion nothing plays by itself.
+                if (reducedMotion) {
+                    video.controls = true;
+                    return;
+                }
+
+                video.addEventListener('ended', function () {
+                    video.closest('.phone').classList.remove('is-playing');
+                    current = (i + 1) % videos.length;
+                    videos[current].currentTime = 0;
+                    play();
+                });
+            });
+
+            function play() {
+                if (!onScreen || document.hidden) return;
+                var attempt = videos[current].play();
+                // Autoplay can be refused (e.g. iOS Low Power Mode); the next tap retries.
+                if (attempt) attempt.catch(function () {});
+            }
+
+            if (reducedMotion) return;
+
+            function pause() {
+                videos[current].pause();
+            }
+
+            document.addEventListener('click', function () {
+                if (videos[current].paused) play();
+            });
+            document.addEventListener('visibilitychange', function () {
+                if (document.hidden) pause(); else play();
+            });
+
+            if (!('IntersectionObserver' in window)) {
+                onScreen = true;
+                play();
+                return;
+            }
+
+            // The sticky stage, not the tall section: play once the phones are actually in view.
+            new IntersectionObserver(function (entries) {
+                onScreen = entries[entries.length - 1].isIntersecting;
+                if (onScreen) play(); else pause();
+            }, { threshold: 0.35 }).observe(section.querySelector('.phones-container'));
         })();
     </script>
 
